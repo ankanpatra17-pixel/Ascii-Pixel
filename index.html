@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ascii-Pixel | Colourful ASCII Video</title>
+<style>
+  :root { color-scheme: dark; --bg:#080a10; --panel:#111622; --muted:#aab2c3; --accent:#8cf0d0; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 28px 16px 40px;
+    background: radial-gradient(ellipse at top, #1b2638 0%, var(--bg) 58%);
+    color: #f5f7fb; font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+    display: flex; justify-content: center;
+  }
+  main { width: min(1100px, 100%); }
+  header { text-align: center; margin: 10px 0 22px; }
+  h1 { margin: 0; font-size: clamp(1.8rem, 5vw, 3rem); letter-spacing: .02em; }
+  header p { color: var(--muted); margin: 9px 0 0; }
+  .stage {
+    background: #000; border: 1px solid #30394a; border-radius: 18px;
+    min-height: 240px; padding: 12px; display: grid; place-items: center;
+    box-shadow: 0 18px 60px #0009; overflow: hidden;
+  }
+  canvas { display: block; width: 100%; height: auto; image-rendering: auto; }
+  .status { color: var(--muted); text-align: center; min-height: 1.5em; margin: 12px 0; font-size: .92rem; }
+  .controls {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    gap: 10px; background: #111622dd; border: 1px solid #293246;
+    border-radius: 16px; padding: 14px; margin-top: 14px;
+  }
+  button {
+    border: 0; border-radius: 999px; padding: 11px 19px; cursor: pointer;
+    font-weight: 700; color: #07110f; background: var(--accent);
+  }
+  button.secondary { color: #f5f7fb; background: #293246; }
+  label { color: var(--muted); font-size: .9rem; display: flex; align-items: center; gap: 8px; }
+  input[type="range"] { width: 120px; accent-color: var(--accent); }
+  .note { text-align: center; color: #8490a5; font-size: .82rem; margin-top: 16px; }
+  video { display: none; }
+  @media (max-width: 560px) {
+    body { padding: 18px 9px 28px; }
+    .stage { padding: 5px; border-radius: 10px; }
+    .controls { gap: 8px; padding: 11px 7px; }
+    label { font-size: .8rem; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>🎨 Ascii-Pixel</h1>
+    <p>Turning video pixels into colourful ASCII characters</p>
+  </header>
+
+  <section class="stage" aria-label="Colourful ASCII video player">
+    <canvas id="ascii" aria-label="Colourful ASCII animation"></canvas>
+  </section>
+  <p class="status" id="status">Press Play to start the ASCII video.</p>
+
+  <section class="controls" aria-label="Video controls">
+    <button id="play">▶ Play</button>
+    <button id="pause" class="secondary">Ⅱ Pause</button>
+    <button id="restart" class="secondary">↻ Restart</button>
+    <label>Detail
+      <input id="detail" type="range" min="55" max="160" value="115">
+    </label>
+    <button id="fullscreen" class="secondary">⛶ Fullscreen</button>
+  </section>
+
+  <p class="note">Tip: use the Detail slider to change the character density. Press Esc to leave fullscreen.</p>
+
+  <video id="source" src="./mp4.mp4" muted playsinline preload="metadata" loop></video>
+</main>
+
+<script>
+(() => {
+  const video = document.getElementById("source");
+  const canvas = document.getElementById("ascii");
+  const ctx = canvas.getContext("2d", { alpha: false });
+  const status = document.getElementById("status");
+  const playBtn = document.getElementById("play");
+  const pauseBtn = document.getElementById("pause");
+  const restartBtn = document.getElementById("restart");
+  const detail = document.getElementById("detail");
+  const fullscreenBtn = document.getElementById("fullscreen");
+
+  const chars = " .:-=+*#%@";
+  const sample = document.createElement("canvas");
+  const sampleCtx = sample.getContext("2d", { willReadFrequently: true });
+  let cols = Number(detail.value);
+  let rows = 1;
+  let cellW = 7;
+  let cellH = 11;
+  let frameRequest = 0;
+  let ready = false;
+
+  function resizeOutput() {
+    cols = Number(detail.value);
+    const vw = video.videoWidth || 16;
+    const vh = video.videoHeight || 9;
+    const aspect = vw / vh;
+    cellW = 7;
+    cellH = 11;
+    rows = Math.max(1, Math.round(cols / aspect * cellW / cellH));
+    sample.width = cols;
+    sample.height = rows;
+    canvas.width = cols * cellW;
+    canvas.height = rows * cellH;
+    ctx.font = "bold 9px 'Courier New', monospace";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (ready && !video.paused) drawFrame();
+  }
+
+  function drawFrame() {
+    if (!ready || video.readyState < 2) return;
+    sampleCtx.drawImage(video, 0, 0, cols, rows);
+    const pixels = sampleCtx.getImageData(0, 0, cols, rows).data;
+
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const i = (y * cols + x) * 4;
+        const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+        const brightness = 0.299 * r + 0.587 * g + 0.114 * b;
+        const index = Math.min(chars.length - 1, Math.floor(brightness / 255 * (chars.length - 1)));
+        const ch = chars[index];
+        if (ch !== " ") {
+          ctx.fillStyle = `rgb(${r},${g},${b})`;
+          ctx.fillText(ch, x * cellW, y * cellH);
+        }
+      }
+    }
+  }
+
+  function animate() {
+    drawFrame();
+    if (!video.paused && !video.ended) frameRequest = requestAnimationFrame(animate);
+  }
+
+  video.addEventListener("loadedmetadata", () => {
+    ready = true;
+    resizeOutput();
+    status.textContent = "Video loaded. Press Play to watch the colourful ASCII animation.";
+  });
+
+  video.addEventListener("error", () => {
+    status.textContent = "Couldn't load mp4.mp4. Check that the video is in the same repository folder as index.html and that the filename matches exactly.";
+  });
+
+  playBtn.addEventListener("click", async () => {
+    if (!ready) {
+      status.textContent = "Loading video… If this stays here, check that mp4.mp4 exists beside index.html.";
+      video.load();
+    }
+    try {
+      await video.play();
+      cancelAnimationFrame(frameRequest);
+      animate();
+      status.textContent = "Playing colourful ASCII video.";
+    } catch (err) {
+      status.textContent = "Playback couldn't start. Check the video file and try Play again.";
+    }
+  });
+
+  pauseBtn.addEventListener("click", () => {
+    video.pause();
+    cancelAnimationFrame(frameRequest);
+    drawFrame();
+    status.textContent = "Paused.";
+  });
+
+  restartBtn.addEventListener("click", async () => {
+    video.currentTime = 0;
+    try {
+      await video.play();
+      cancelAnimationFrame(frameRequest);
+      animate();
+      status.textContent = "Playing from the beginning.";
+    } catch (err) {
+      status.textContent = "Press Play to start the video.";
+    }
+  });
+
+  detail.addEventListener("input", resizeOutput);
+
+  fullscreenBtn.addEventListener("click", async () => {
+    const target = document.querySelector(".stage");
+    try {
+      if (!document.fullscreenElement) await target.requestFullscreen();
+      else await document.exitFullscreen();
+    } catch (err) {
+      status.textContent = "Fullscreen is not available in this browser.";
+    }
+  });
+
+  // Draw a simple welcome screen while video metadata loads.
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  status.textContent = "Loading mp4.mp4…";
+  video.load();
+})();
+</script>
+</body>
+</html>
